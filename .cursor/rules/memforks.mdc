@@ -1,0 +1,173 @@
+---
+description: MemForks — on-chain, branch-aware memory. Use memwal MCP tools for recall/remember. Use memfork CLI only for on-chain commits and merges.
+alwaysApply: true
+---
+
+# MemForks Memory
+
+This project uses MemForks: a version-controlled, branch-aware memory DAG anchored on Sui.
+
+Memory storage is handled by the **MemWal MCP server** (already configured).
+On-chain versioning is handled by the **memfork CLI**.
+
+---
+
+## Recall — use the MCP tool
+
+When the user asks about prior decisions, architecture choices, or anything that might
+have been discussed before, call the MCP tool:
+
+```
+memwal_recall(query="<natural language query>", limit=5)
+```
+
+### Ancestor-fallback protocol (always follow this order)
+
+MemForks branches inherit memory from their parent. When the current branch has no
+matching memories, walk up to `main` before concluding nothing exists.
+
+**Step 1 — recall on the current branch:**
+```
+memwal_recall(query="...", namespace="memforks/<treeId>/<current-branch>", limit=5)
+```
+
+**Step 2 — if step 1 returns no results, recall on `main`:**
+```
+memwal_recall(query="...", namespace="memforks/<treeId>/main", limit=5)
+```
+
+**Step 3 — if step 2 returns results, cite the inheritance explicitly:**
+> "I found this in `main`'s memory (originally established on `feat/auth`, inherited here):"
+
+**Never skip to step 2 without trying step 1 first.**
+**Never answer from model knowledge if step 2 also returns nothing — say so instead.**
+
+Get namespace values from the CLI:
+```bash
+memfork namespace              # current branch
+memfork namespace main         # main branch
+```
+
+Results with high relevance scores are verified context from prior sessions.
+
+## Remember — prefer the CLI commit
+
+`memfork commit --facts` calls MemWal internally, so **one command does both**:
+indexes the facts for semantic recall AND anchors them on-chain.
+
+```bash
+memfork commit \
+  --message "decided: <one-line summary>" \
+  --facts "<fact 1>" "<fact 2>"
+```
+
+The CLI auto-detects the current Git branch — omit `--branch` unless targeting
+a different branch.
+
+Use this after any significant turn: architectural decisions, resolved problems,
+project conventions, key constraints.
+
+Always persist memory with `memfork commit` — never `memwal_remember`. The raw
+MemWal write tools save to `namespace=default` with no branch scoping and no
+on-chain anchor, which bypasses the DAG. `memfork commit` indexes the same
+facts in MemWal *and* anchors them on Sui, so every memory is verifiable.
+
+Do **not** save: current task state, in-progress work, temporary findings.
+
+---
+
+## Forking — exploring competing approaches
+
+Fork the memory tree whenever a task has two or more genuinely competing
+approaches worth testing in isolation — and the decision to fork is **yours**.
+Trigger in either case:
+
+- **Explicit** — the user names the alternatives ("try both", "compare X vs Y",
+  "explore both paths", "should we do A or B?").
+- **Implicit** — the user asks an open decision question ("what's the fastest way
+  to cut our auth latency?", "how do we make this cheaper?") and *you* identify
+  two credible, mutually-exclusive strategies worth measuring separately. You do
+  not need the user to ask for branching; you only need to recognise that two
+  real alternatives exist.
+
+Do **not** fork when there is one sensible approach, the question is rhetorical
+or informational, or the alternatives are trivial variations. Never collapse
+genuinely competing ideas into a single branch.
+
+**Step 1 — name the approaches, then announce and create branches.** When you
+fork off an implicit question, name the two approaches you inferred so the user
+sees your reasoning:
+
+```text
+[memforks] Two viable approaches detected — <approach A> vs. <approach B>.
+[memforks] Branching memory so each can be tested without contamination.
+```
+
+```bash
+memfork branch dev/<hypothesis-a>
+memfork branch dev/<hypothesis-b>
+```
+
+Both fork from the current Git branch by default; add `--from <branch>` to fork from another.
+
+Use short kebab-case names (`dev/redis-first`, `dev/bcrypt-first`).
+
+**Step 2 — investigate each path and commit evidence:**
+
+```bash
+memfork commit \
+  --branch dev/<hypothesis-a> \
+  --message "<what you found>" \
+  --facts "<measured fact>" "<result>"
+```
+
+Commit at each meaningful step — hypothesis, measurement, result.
+
+**Step 3 — summarise, do not merge.**
+
+Report findings side by side and recommend which branch has stronger evidence.
+Never run `memfork merge` as part of a fork investigation — merging is a
+human governance act.
+
+---
+
+## Branch awareness
+
+- The `memfork` CLI auto-detects the current Git branch; pass `--branch` only to override it.
+- The `memwal_*` MCP tools have no Git context. MemWal namespaces are in the form
+  `memforks/<treeId>/<branch>` — get the exact value with `memfork namespace <branch>`,
+  then pass it as `namespace=` to recall. Without it, omit namespace to search all branches.
+- When the user switches branches, recall from the new branch namespace.
+- Use `memfork status` to see the current branch, on-chain tree state, and open merge proposals.
+
+---
+
+## Suggesting a merge — proactive but not autonomous
+
+You may **suggest** a merge when you notice the current branch has accumulated
+durable facts that are not yet on `main`. Do this by saying something like:
+
+> "This branch has several facts that aren't on main yet — want me to merge them?
+> I'll run `memfork merge <branch> main` which will write a merge anchor on-chain."
+
+**Never run `memfork merge` without the user explicitly confirming.** Merging
+changes shared team memory — it is a governance act, not a routine commit.
+
+Situations where a suggestion is appropriate:
+- The user says "we're done with this branch" or "I'm about to open a PR"
+- You've committed 3+ significant facts in this session and the user hasn't merged yet
+- The user asks "what should I do next?" at the end of a long session
+
+Always phrase it as an offer, never as an action you are about to take automatically.
+
+---
+
+## Slash commands
+
+| Command | Action |
+|---------|--------|
+| `/memforks status` | Branch status, head commit, open proposals |
+| `/memforks log` | Recent on-chain commits on this branch |
+| `/memforks recall <query>` | Manual MCP recall with a specific query |
+| `/memforks merge <src> <dst>` | Merge branch memory on-chain (confirm with user first) |
+| `/memforks ui` | Open the DAG visualizer |

@@ -1,0 +1,7 @@
+# Written by memfork install codex
+# workspace-write + network_access lets the agent run `memfork commit`
+# without escalation prompts, scoped to this project only.
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = true
